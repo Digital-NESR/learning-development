@@ -20,10 +20,28 @@ export type EmailParts = {
   buttonUrl: string;
 };
 
+/**
+ * Splits the message into paragraphs. Blank lines separate paragraphs; L&D's templates use single line
+ * breaks instead, so then each line is its own paragraph, except that "- " list lines and the line after
+ * one ending in ":" stay with the line above, and the closing "L&D Team" stays with "Best regards,".
+ */
+function toParagraphs(message: string): string[] {
+  const text = message.replace(/\r\n/g, "\n").trim();
+  if (/\n\s*\n/.test(text)) return text.split(/\n\s*\n/).map(par => par.trim()).filter(Boolean);
+  const lines = text.split("\n");
+  const groups: string[][] = [];
+  lines.forEach((line, i) => {
+    const prev = i ? lines[i - 1].trim() : "";
+    const join = i > 0 && (/^\s*-\s/.test(line) || prev.endsWith(":") || (i === lines.length - 1 && prev.endsWith(",")));
+    if (join) groups[groups.length - 1].push(line.trim()); else groups.push([line.trim()]);
+  });
+  return groups.map(g => g.join("\n")).filter(Boolean);
+}
+
 export function trainingEmailHtml(p: EmailParts) {
   // Skip our greeting if the template already starts with one
   const greets = /^\s*(hi|dear|hello)\b/i.test(p.message);
-  const paragraphs = p.message.split(/\r?\n\s*\r?\n/).map(par => par.trim()).filter(Boolean)
+  const paragraphs = toParagraphs(p.message)
     .map(par => `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:22px;color:${DARK}">${esc(par).replace(/\r?\n/g, "<br>")}</p>`)
     .join("");
 

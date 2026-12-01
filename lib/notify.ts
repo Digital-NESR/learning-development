@@ -2,7 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import type { Employee, Training } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { fillPlaceholders } from "@/lib/audience.js";
+import { fillPlaceholders, usesPlaceholder } from "@/lib/audience.js";
 import { dateRange } from "@/lib/training-format.js";
 import { trainingEmailHtml } from "@/lib/email-template";
 import { linkSignature } from "@/lib/link-token";
@@ -55,16 +55,16 @@ export function buildMessage(t: Training, tag: string, subject: string, body: st
     survey_link: surveyUrl(t, link)
   };
   let text = fillPlaceholders(body, values);
-  // Templates that don't mention {{comment}} still get the decline reason
-  if (r.comment && !/\{\{\s*(comment|justification)\s*\}\}/.test(body)) text += `\n\nComment from ${r.managerName || "the approver"}: ${r.comment}`;
+  // Templates that don't mention {justification} still get the reason
+  if (r.comment && !usesPlaceholder(body, "justification") && !usesPlaceholder(body, "comment")) text += `\n\nComment from ${r.managerName || "the approver"}: ${r.comment}`;
   const filledSubject = fillPlaceholders(subject, values);
   const testTo = testRecipients();
   const html = trainingEmailHtml({
     tag: tag.toUpperCase(), eyebrow: `${t.code} · NESR Training Portal`, title: filledSubject, firstName: r.to.firstName, message: text,
     // Templates that list the training details themselves don't get the details box as well
-    details: body.includes("{{dates}}") ? [] : [["Session", t.code], ["Training", t.title], ["Dates", shared.dates], ["Location", t.location]],
+    details: usesPlaceholder(body, "dates") ? [] : [["Session", t.code], ["Training", t.title], ["Dates", shared.dates], ["Location", t.location]],
     // Survey emails get a button straight to the survey
-    ...(body.includes("{{survey_link}}") ? { buttonText: "Give your feedback", buttonUrl: values.survey_link } : { buttonText: "Open Training Portal", buttonUrl: link })
+    ...(usesPlaceholder(body, "survey_link") ? { buttonText: "Give your feedback", buttonUrl: values.survey_link } : { buttonText: "Open Training Portal", buttonUrl: link })
   });
   return {
     to: testTo || sendTo.email, intendedTo: sendTo.email, name: sendTo.name,
