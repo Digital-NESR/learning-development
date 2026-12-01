@@ -1497,11 +1497,11 @@
               <div style="grid-column:1 / -1;background:{{ mail.recipientBg }};border:1px solid {{ mail.recipientBorder }};border-radius:4px;padding:9px 12px;font-size:12px;font-weight:bold;color:{{ mail.recipientFg }}">{{ mail.recipientLabel }}</div>
               <div style="grid-column:1 / -1">
                 <div style="font-size:10px;font-weight:bold;letter-spacing:.7px;text-transform:uppercase;color:#58595B;margin-bottom:4px">Subject</div>
-                <input value="{{ mail.subject }}" onChange="{{ mail.onSubject }}" placeholder="Email subject" style="width:100%;padding:8px 10px;border:1px solid #D1D3D4;border-radius:4px;background:#fff" />
+                <input value="{{ mail.subject }}" onChange="{{ mail.onSubject }}" placeholder="Enter email subject" style="width:100%;padding:8px 10px;border:1px solid #D1D3D4;border-radius:4px;background:#fff" />
               </div>
               <div style="grid-column:1 / -1">
                 <div style="font-size:10px;font-weight:bold;letter-spacing:.7px;text-transform:uppercase;color:#58595B;margin-bottom:4px">Message</div>
-                <textarea value="{{ mail.body }}" onChange="{{ mail.onBody }}" placeholder="Write the email, or pick a template above" rows="7" style="width:100%;padding:8px 10px;border:1px solid #D1D3D4;border-radius:4px;background:#fff;resize:vertical;line-height:1.5"></textarea>
+                <textarea value="{{ mail.body }}" onChange="{{ mail.onBody }}" placeholder="Compose your email or select a predefined template." rows="7" style="width:100%;padding:8px 10px;border:1px solid #D1D3D4;border-radius:4px;background:#fff;resize:vertical;line-height:1.5"></textarea>
                 <div style="font-size:10.5px;color:#8A8F8C;margin-top:4px;line-height:1.5">Placeholders filled per person: {{ mail.placeholders }}</div>
               </div>
             </div>

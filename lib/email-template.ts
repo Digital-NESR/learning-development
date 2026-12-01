@@ -67,13 +67,13 @@ export function trainingEmailHtml(p: EmailParts) {
             ${paragraphs}
           </td>
         </tr>
-        <!-- Details -->
+        <!-- Details -->${rows ? `
         <tr>
           <td style="padding:10px 40px 6px">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E1E5E3;border-collapse:collapse">${rows}
             </table>
           </td>
-        </tr>
+        </tr>` : ""}
         <!-- Button -->
         <tr>
           <td align="center" style="padding:28px 40px 36px">

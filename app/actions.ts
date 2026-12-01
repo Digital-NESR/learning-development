@@ -110,17 +110,10 @@ export async function submitRequest(input: { trainingId: string; justification: 
       });
       await audit(tx, me, "submit", "request", req.id, { trainingId: t.id, approvers: chain.map(c => c.email) });
     });
-    // Automatic emails: confirmation to the employee, action request to the manager
-    await notify("submitted", t, [{ to: me, managerName: chain[0].name }], me.id);
-    await notify("manager", t, [{ to: chain[0], employeeName: me.name, managerName: chain[0].name }], me.id);
+    // Automatic emails: confirmation to the employee (L&D copied), approval request to the manager
+    await notify("submitted", t, [{ to: me, managerName: chain[0].name, copies: await ldTeamRecipients() }], me.id);
+    await notify("manager", t, [{ to: chain[0], employeeName: me.name, managerName: chain[0].name, justification }], me.id);
   });
-}
-
-/** Tells the L&D team that a manager approved or rejected a request. */
-async function notifyLd(r: { employee: Employee; training: Training }, manager: Employee,
-  decision: "approved" | "rejected", result: string, comment?: string | null) {
-  const team = await ldTeamRecipients();
-  await notify("ld_decision", r.training, team.map(to => ({ to, employeeName: r.employee.name, managerName: manager.name, decision, result, comment })), manager.id);
 }
 
 /** The manager for a request: its last approver, else the employee's line manager (null if neither is known). */
@@ -132,15 +125,12 @@ async function managerFor(requestId: string): Promise<Employee | null> {
   return r?.steps[0]?.approver || r?.employee.manager || null;
 }
 
-/** L&D registered someone: the employee and their manager get the "Registration Approved" email. */
+/** L&D registered someone: the employee gets the "Training Request Approved" email, L&D copied. */
 async function notifyRegistered(requestId: string, actorId: string) {
   const full = await prisma.trainingRequest.findUnique({ where: { id: requestId }, include: { employee: true, training: true } });
   if (!full) return;
   const mgr = await managerFor(requestId);
-  await notify("enrolled", full.training, [
-    { to: full.employee, managerName: mgr?.name || "your manager" },
-    ...(mgr && mgr.id !== full.employeeId ? [{ to: mgr, employeeName: full.employee.name, managerName: mgr.name }] : [])
-  ], actorId);
+  await notify("enrolled", full.training, [{ to: full.employee, managerName: mgr?.name || "your manager", copies: await ldTeamRecipients() }], actorId);
 }
 
 export async function approveRequest(id: string): Promise<Result> {
@@ -166,9 +156,8 @@ export async function approveRequest(id: string): Promise<Result> {
     if (outcome) {
       const full = await prisma.trainingRequest.findUnique({ where: { id }, include: { employee: true, training: true } });
       if (full) {
-        await notify(outcome === "enrolled" ? "enrolled" : "waitlisted", full.training, [{ to: full.employee, managerName: me.name }], me.id);
-        await notifyLd(full, me, "approved", outcome === "enrolled" ? "Registration approved. The L&D team sends the training invitation."
-          : "Waitlisted: the class is full or registration has closed. You can register them from the Waitlist Queue.");
+        await notify(outcome === "enrolled" ? "enrolled" : "waitlisted", full.training,
+          [{ to: full.employee, managerName: me.name, copies: await ldTeamRecipients() }], me.id);
       }
     }
   });
@@ -176,8 +165,8 @@ export async function approveRequest(id: string): Promise<Result> {
 
 /**
  * Rejects a request, always with a reason (the justification).
- * - The manager (pending requests): the employee is emailed with the reason; L&D gets a copy of the decision.
- * - L&D (any open request: pending, approved or waitlisted): one email with the justification to the employee and their manager.
+ * - The manager (pending requests): the employee is emailed with the reason, L&D copied.
+ * - L&D (any open request: pending, approved or waitlisted): the employee is emailed with the justification, their manager copied.
  * Who rejected, from which state and when are kept for L&D's reporting.
  */
 export async function rejectRequest(id: string, comment?: string): Promise<Result> {
@@ -203,14 +192,10 @@ export async function rejectRequest(id: string, comment?: string): Promise<Resul
     const full = await prisma.trainingRequest.findUnique({ where: { id }, include: { employee: true, training: true } });
     if (!full) return;
     if (isApprover) {
-      await notify("declined", full.training, [{ to: full.employee, managerName: me.name, comment: reason }], me.id);
-      await notifyLd(full, me, "rejected", "Rejected.", reason);
+      await notify("declined", full.training, [{ to: full.employee, managerName: me.name, comment: reason, copies: await ldTeamRecipients() }], me.id);
     } else {
       const mgr = await managerFor(id);
-      await notify("ld_rejected", full.training, [
-        { to: full.employee, managerName: mgr?.name || "your manager", comment: reason },
-        ...(mgr && mgr.id !== full.employeeId ? [{ to: mgr, employeeName: full.employee.name, managerName: mgr.name, comment: reason }] : [])
-      ], me.id);
+      await notify("ld_rejected", full.training, [{ to: full.employee, managerName: mgr?.name || "your manager", comment: reason, copies: mgr ? [mgr] : [] }], me.id);
     }
   });
 }
@@ -280,12 +265,21 @@ export async function removeParticipant(requestId: string): Promise<Result> {
   });
 }
 
+/** Cancellation email: every applicant still registered gets it with the reason, their manager copied. */
+async function notifyCancelled(t: Training, registered: { id: string; employee: Employee }[], reason: string, actorId: string) {
+  const list = await Promise.all(registered.map(async r => {
+    const mgr = await managerFor(r.id);
+    return { to: r.employee, comment: reason, copies: mgr ? [mgr] : [] };
+  }));
+  await notify("cancelled", t, list, actorId);
+}
+
 /** Everyone still registered for a training (not declined, not completed). */
 const stillRegistered = (trainingId: string) =>
   prisma.trainingRequest.findMany({ where: { trainingId, state: { in: ["pending", "enrolled", "waitlist"] } }, include: { employee: true } });
 
-/** Sets a training's status. Cancelling emails everyone still registered; the training stays visible as Cancelled. */
-export async function setTrainingStatus(trainingId: string, status: string): Promise<Result> {
+/** Sets a training's status. Cancelling needs a reason and emails everyone still registered; the training stays visible as Cancelled. */
+export async function setTrainingStatus(trainingId: string, status: string, reason?: string): Promise<Result> {
   return run(async me => {
     requireAdmin(me);
     if (!TRAINING_STATUSES.some(s => s.value === status)) throw new UserError("Unknown status.");
@@ -293,13 +287,15 @@ export async function setTrainingStatus(trainingId: string, status: string): Pro
     if (!t) throw new UserError("Training not found.");
     if (t.status === status) return;
     const cancelling = status === "cancelled";
+    const why = str(reason, 500);
+    if (cancelling && why.length < 3) throw new UserError("Please give the reason for cancelling. It is included in the email to the applicants.");
     const registered = cancelling ? await stillRegistered(trainingId) : [];
     const updated = await prisma.$transaction(async tx => {
       const u = await tx.training.update({ where: { id: trainingId }, data: { status: status as TrainingStatus } });
-      await audit(tx, me, "status", "training", trainingId, { from: t.status, to: status, notified: registered.length });
+      await audit(tx, me, "status", "training", trainingId, { from: t.status, to: status, notified: registered.length, ...(cancelling ? { reason: why } : {}) });
       return u;
     });
-    if (cancelling) await notify("cancelled", updated, registered.map(r => ({ to: r.employee })), me.id);
+    if (cancelling) await notifyCancelled(updated, registered, why, me.id);
   });
 }
 
@@ -374,7 +370,7 @@ export async function saveTraining(ed: Record<string, unknown>): Promise<Result>
         id ? { code: t.code, status: t.status, changes, reason } : { code: t.code, title: t.title, status: t.status });
       return t;
     });
-    if (cancelling) await notify("cancelled", saved, registered.map(r => ({ to: r.employee })), me.id);
+    if (cancelling) await notifyCancelled(saved, registered, reason, me.id);
   });
 }
 

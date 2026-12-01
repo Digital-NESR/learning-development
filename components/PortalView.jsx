@@ -1449,11 +1449,11 @@ export default function PortalView({ v }) {
 <div style={{ gridColumn: "1 / -1", background: v.mail.recipientBg, border: `1px solid ${v.mail.recipientBorder}`, borderRadius: "4px", padding: "9px 12px", fontSize: "12px", fontWeight: "bold", color: v.mail.recipientFg }}>{v.mail.recipientLabel}</div>
 <div style={{ gridColumn: "1 / -1" }}>
 <div style={{ fontSize: "10px", fontWeight: "bold", letterSpacing: ".7px", textTransform: "uppercase", color: "#58595B", marginBottom: "4px" }}>Subject</div>
-<input value={v.mail.subject} onChange={v.mail.onSubject} placeholder="Email subject" style={{ width: "100%", padding: "8px 10px", border: "1px solid #D1D3D4", borderRadius: "4px", background: "#fff" }} />
+<input value={v.mail.subject} onChange={v.mail.onSubject} placeholder="Enter email subject" style={{ width: "100%", padding: "8px 10px", border: "1px solid #D1D3D4", borderRadius: "4px", background: "#fff" }} />
 </div>
 <div style={{ gridColumn: "1 / -1" }}>
 <div style={{ fontSize: "10px", fontWeight: "bold", letterSpacing: ".7px", textTransform: "uppercase", color: "#58595B", marginBottom: "4px" }}>Message</div>
-<textarea value={v.mail.body} onChange={v.mail.onBody} placeholder="Write the email, or pick a template above" rows="7" style={{ width: "100%", padding: "8px 10px", border: "1px solid #D1D3D4", borderRadius: "4px", background: "#fff", resize: "vertical", lineHeight: "1.5" }}></textarea>
+<textarea value={v.mail.body} onChange={v.mail.onBody} placeholder="Compose your email or select a predefined template." rows="7" style={{ width: "100%", padding: "8px 10px", border: "1px solid #D1D3D4", borderRadius: "4px", background: "#fff", resize: "vertical", lineHeight: "1.5" }}></textarea>
 <div style={{ fontSize: "10.5px", color: "#8A8F8C", marginTop: "4px", lineHeight: "1.5" }}>Placeholders filled per person: {v.mail.placeholders}</div>
 </div>
 </div>

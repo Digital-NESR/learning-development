@@ -376,16 +376,21 @@ export default class Portal extends React.Component {
   /** Sets a training's status (L&D). Cancelling emails everyone still registered. */
   changeStatus(t, status) {
     if (status === t.status) return;
+    let reason = "";
     if (status === "cancelled") {
+      // The reason goes into the cancellation email ("…has been cancelled due to <reason>") and the change log
       const n = this.state.requests.filter(x => x.tid === t.id && ["pending", "enrolled", "waitlist"].includes(x.state)).length;
-      if (!window.confirm("Cancel " + t.code + " — " + t.title + "? It stays in the calendar marked Cancelled." +
-        (n ? "\n\n" + n + (n === 1 ? " registered person" : " registered people") + " will be emailed that it's cancelled." : ""))) return;
+      reason = window.prompt("Cancel " + t.code + " — " + t.title + "? It stays in the calendar marked Cancelled." +
+        (n ? "\n\n" + n + (n === 1 ? " registered person" : " registered people") + " and their managers will be emailed." : "") +
+        "\n\nReason for cancelling (the email says \"cancelled due to …\"):", "");
+      if (reason === null) return;
+      if (reason.trim().length < 3) return this.flash("Reason needed", "Please give the reason for cancelling. It is included in the email to the applicants.");
     }
     if (this.state.busy) return;
     // Show the new status straight away; the save and data refresh follow in the background
     const withStatus = s => this.state.trainings.map(x => x.id === t.id ? Object.assign({}, x, {status: s, registrationOpen: s === "open"}) : x);
     this.setState({trainings: withStatus(status)});
-    this.act(() => actions.setTrainingStatus(t.id, status), "Status updated", t.code + " is now " + statusLabel(status) + "." +
+    this.act(() => actions.setTrainingStatus(t.id, status, reason), "Status updated", t.code + " is now " + statusLabel(status) + "." +
       (status === "open" ? " Employees can request it." : t.status === "open" ? " New requests are closed." : ""))
       .then(saved => { if (!saved) this.setState({trainings: withStatus(t.status)}); });
   }

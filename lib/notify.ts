@@ -32,7 +32,9 @@ export type Recipient = {
   to: Pick<Employee, "email" | "name" | "firstName"> & { isExternal?: boolean };
   employeeName?: string;   // the person the email is about ({{employee_name}}), defaults to the recipient
   managerName?: string;    // their approver / manager ({{manager_name}})
-  comment?: string | null; // decline reason ({{comment}})
+  comment?: string | null; // rejection or cancellation reason ({{justification}} / {{comment}})
+  justification?: string;  // the employee's business justification (manager's approval request)
+  copies?: Pick<Employee, "email" | "name">[]; // also sent, word for word, to these people (L&D or the manager "copied")
   decision?: string;       // "approved" / "declined" ({{decision}}, L&D's copy of a manager decision)
   result?: string;         // what happened to the request ({{result}})
 };
@@ -40,31 +42,33 @@ export type Recipient = {
 type Message = { to: string; intendedTo: string; name: string; subject: string; text: string; html: string };
 
 /** One personalised message. */
-export function buildMessage(t: Training, tag: string, subject: string, body: string, r: Recipient, link: string): Message {
+export function buildMessage(t: Training, tag: string, subject: string, body: string, r: Recipient, link: string,
+  sendTo: Pick<Employee, "email" | "name"> = r.to): Message {
   const shared = trainingValues(t);
   const values = {
     ...shared,
     first_name: r.to.firstName, recipient_name: r.to.name,
     employee_name: r.employeeName || r.to.name,
     manager_name: r.managerName || "your manager",
-    comment: r.comment || "",
+    comment: r.comment || "", justification: r.justification ?? r.comment ?? "",
     decision: r.decision || "", result: r.result || "",
     survey_link: surveyUrl(t, link)
   };
   let text = fillPlaceholders(body, values);
   // Templates that don't mention {{comment}} still get the decline reason
-  if (r.comment && !body.includes("{{comment}}")) text += `\n\nComment from ${r.managerName || "the approver"}: ${r.comment}`;
+  if (r.comment && !/\{\{\s*(comment|justification)\s*\}\}/.test(body)) text += `\n\nComment from ${r.managerName || "the approver"}: ${r.comment}`;
   const filledSubject = fillPlaceholders(subject, values);
   const testTo = testRecipients();
   const html = trainingEmailHtml({
     tag: tag.toUpperCase(), eyebrow: `${t.code} · NESR Training Portal`, title: filledSubject, firstName: r.to.firstName, message: text,
-    details: [["Session", t.code], ["Training", t.title], ["Dates", shared.dates], ["Location", t.location]],
+    // Templates that list the training details themselves don't get the details box as well
+    details: body.includes("{{dates}}") ? [] : [["Session", t.code], ["Training", t.title], ["Dates", shared.dates], ["Location", t.location]],
     // Survey emails get a button straight to the survey
     ...(body.includes("{{survey_link}}") ? { buttonText: "Give your feedback", buttonUrl: values.survey_link } : { buttonText: "Open Training Portal", buttonUrl: link })
   });
   return {
-    to: testTo || r.to.email, intendedTo: r.to.email, name: r.to.name,
-    subject: testTo ? `[TEST → ${r.to.email}] ${filledSubject}` : filledSubject, text, html
+    to: testTo || sendTo.email, intendedTo: sendTo.email, name: sendTo.name,
+    subject: testTo ? `[TEST → ${sendTo.email}] ${filledSubject}` : filledSubject, text, html
   };
 }
 
@@ -117,7 +121,11 @@ export async function notify(templateId: string, training: Training, recipients:
     if (!tpl.isActive) { console.info(`[email] template "${templateId}" is paused; nothing sent`); return false; }
     if (!process.env.LD_N8N_EMAIL_WEBHOOK_URL) { console.info(`[email] n8n webhook not set; "${templateId}" not sent`); return false; }
     const link = await portalUrl();
-    const messages = list.map(r => buildMessage(training, tpl.name, tpl.subject, tpl.body, r, link));
+    // Each person's email, plus an identical copy for everyone "copied" on it (L&D or the manager)
+    const messages = list.flatMap(r => {
+      const copies = (r.copies || []).filter((c, i, all) => c.email && c.email !== r.to.email && all.findIndex(x => x.email === c.email) === i);
+      return [r.to, ...copies].map(to => buildMessage(training, tpl.name, tpl.subject, tpl.body, r, link, to));
+    });
     await postToN8n(training, `auto:${templateId}`, messages);
     await prisma.auditLog.create({ data: { actorId: actorId || null, action: "email_auto", entity: "training", entityId: training.id, details: { template: templateId, count: messages.length } } });
     console.info(`[email] "${templateId}" sent to ${messages.length}`);
